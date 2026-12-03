@@ -2,7 +2,8 @@
 # Proof that release.sh only publishes a signed notift/build commit (signed releases, choice L4 c), that the
 # git setup from Leon's one-time steps signs only in a clone of notift/build, and that restore-release.sh puts an
 # earlier publication back as a new signed commit with exactly its tree, which the check of platform-01 accepts
-# (Codex audit 29, finding 3). Local: a bare repo plays GitHub,
+# (Codex audit 29, finding 3). Since day 4 (1 December 2026) also that v1 is a lightweight tag on that commit: an
+# annotated tag makes GitHub report the tag object as job.workflow_sha, and every build on v1 fails its pin check. Local: a bare repo plays GitHub,
 # its own keys, its own global git config (GIT_CONFIG_GLOBAL). Nothing touches ~/.gitconfig or ~/.ssh.
 #   bash infra/build/checks/release-signing-proof.sh <werkmap>
 set -euo pipefail
@@ -49,6 +50,9 @@ release() { # $1 = global git config; sets RC and OUT
   RC=$?
   set -e
 }
+light() { # what GitHub would see: the ls-remote lines of v1 and the object type behind refs/tags/v1
+  printf '%s|%s' "$(git ls-remote "$W/github/build.git" refs/tags/v1 'refs/tags/v1^{}' | awk '{print $2}' | paste -sd' ' -)" \
+    "$(git --git-dir="$W/github/build.git" cat-file -t refs/tags/v1)"; }
 verdict() { # the server's check on what v1 points to now
   local sha; sha="$(remote 'refs/tags/v1^{commit}')"
   git --git-dir="$W/github/build.git" cat-file commit "$sha" > "$W/raw"
@@ -80,8 +84,28 @@ is "main en v1 wijzen naar dezelfde nieuwe commit" "$(remote refs/heads/main)" "
 [ "$new_v1" != "$OLD_V1" ] && ok "v1 is verplaatst" || no "v1 niet verplaatst"
 is "de controle van platform-01 op v1: ondertekend door leon@notift.nl" "ok leon@notift.nl $(ssh-keygen -l -E sha256 -f "$W/keys/leon-a.pub" | awk '{print $2}')" "$(verdict)"
 
+is "v1 is een lichte tag: ls-remote toont alleen refs/tags/v1 (geen ^{}), en dat is de commit zelf" "refs/tags/v1|commit" "$(light)"
+is "refs/tags/v1 bij GitHub is de commit (wat GitHub als job.workflow_sha geeft)" "$new_v1" "$(remote refs/tags/v1)"
+
 release "$W/leon-leon-a.gitconfig"
 is "nog een keer zonder wijziging: geen nieuwe commit, v1 blijft" "0|$new_v1" "$RC|$(remote 'refs/tags/v1^{commit}')"
+is "nog een keer: v1 blijft een lichte tag" "refs/tags/v1|commit" "$(light)"
+
+# Counter-test: a release.sh that makes v1 annotated again (the state of before 1 December) must stop itself.
+sed 's#^  git -C "\$KLOON" update-ref "refs/tags/\$TAG" "\$HEAD_SHA"$#  git -C "$KLOON" tag -f "$TAG" -m "De versie waar projectworkflows naar wijzen"#' \
+  "$W/hosting/infra/build/release.sh" > "$W/hosting/infra/build/release-annotated.sh"
+if cmp -s "$W/hosting/infra/build/release.sh" "$W/hosting/infra/build/release-annotated.sh"; then no "tegenproef: de tagregel van release.sh niet gevonden"; else
+  set +e
+  OUT="$(GIT_CONFIG_GLOBAL="$W/leon-leon-a.gitconfig" NOTIFT_BUILD_REMOTE="$W/github/build.git" NOTIFT_BUILD_WORK="$W/release" \
+    bash "$W/hosting/infra/build/release-annotated.sh" --push v1 2>&1)"; RC=$?
+  set -e
+  is "(tegenproef rood) release.sh met een geannoteerde v1: stopt zelf (exit 1)" 1 "$RC"
+  printf '%s\n' "$OUT" | grep -q 'niet als lichte tag' && ok "(tegenproef rood) de melding noemt de lichte tag" || no "melding geannoteerde tag: $(printf '%s' "$OUT" | tail -2)"
+  is "(tegenproef rood) en de proef ziet het: ls-remote toont v1^{}, refs/tags/v1 is een tagobject" "refs/tags/v1 refs/tags/v1^{}|tag" "$(light)"
+fi
+rm -f "$W/hosting/infra/build/release-annotated.sh"
+release "$W/leon-leon-a.gitconfig"
+is "release.sh daarna: v1 weer een lichte tag op dezelfde commit" "0|refs/tags/v1|commit|$new_v1" "$RC|$(light)|$(remote refs/tags/v1)"
 
 # The includeIf only applies to a clone of notift/build: an unrelated repo with the same global config is not signed.
 git init -q "$W/other" && GIT_CONFIG_GLOBAL="$W/leon-leon-a.gitconfig" git -C "$W/other" commit -q --allow-empty -m "unrelated"
@@ -133,6 +157,7 @@ is "v1 en main wijzen naar dezelfde nieuwe commit" "$(remote refs/heads/main)" "
 is "de nieuwe commit heeft precies de boom van de oude publicatie" "$(tree "$OLD_MAIN")" "$(tree "$back")"
 is "main is niet geforceerd: de ouder is de release van daarvoor" "$NOW_MAIN" "$(git --git-dir="$W/github/build.git" rev-parse "$back^")"
 is "de controle van platform-01 op v1: ondertekend door leon@notift.nl" "ok leon@notift.nl $(ssh-keygen -l -E sha256 -f "$W/keys/leon-a.pub" | awk '{print $2}')" "$(verdict)"
+is "restore-release.sh: v1 is een lichte tag op de nieuwe commit" "refs/tags/v1|commit|$back" "$(light)|$(remote refs/tags/v1)"
 set +e
 ACC="$(env -i PATH=/usr/bin:/bin NOTIFT_BUILD_REPO_URL="$W/github/build.git" NOTIFT_BUILD_SIGNERS="$W/hosting/infra/dashboard/build-signers" \
   NOTIFT_BUILD_STATE_DIR="$W/approve-state" NOTIFT_LOGGER=true NOTIFT_BUILD_VERIFIER="$INFRA/dashboard/lib/build_signature.py" \

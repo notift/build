@@ -171,6 +171,9 @@ en dan bouwt een klant met code die hier niet staat.
 die tag, dus verplaatsen raakt in een keer elke klant. Binnen één run wordt die tag precies eenmaal
 naar een commit-hash opgelost. Beide jobs halen daarna die hash op; job 2 weigert als zijn checkout
 niet exact die commit is. Een release tussen de jobs kan een lopende build dus niet veranderen.
+`v1` is een lichte tag die rechtstreeks naar de commit wijst; `release.sh` en `restore-release.sh` meten dat na de push
+met `git ls-remote`. Een geannoteerde tag laat GitHub het tagobject als `job.workflow_sha` geven, en dan faalt elke
+build op de pincontrole (serveravond dag 4, 1 december 2026).
 
 ## Hoe het loopt
 

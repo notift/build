@@ -55,7 +55,9 @@ printf '\n== Formulierscript: bron ==\n\n'
 node --check "$SOURCE" && pass "embed/forms.js is geldig JavaScript" || fail "embed/forms.js heeft een syntaxfout"
 hosts="$(grep -o 'https://[^/"]*' "$SOURCE" | sort -u | tr '\n' ' ')"
 [ "$hosts" = "https://challenges.cloudflare.com " ] && pass "de enige externe host is Turnstile: $hosts" || fail "externe hosts in embed/forms.js: $hosts"
-grep -q 'dataset\.sitekey' "$SOURCE" && pass "de sitesleutel komt van de scripttag" || fail "geen data-sitekey in het script"
+# Decision 108: the key comes from the platform on the form's own path, never from the tag or another host.
+grep -q 'notift:sitekey-from-platform' "$SOURCE" && grep -q '_notift: "sitekey"' "$SOURCE" && ! grep -q 'dataset\.sitekey' "$SOURCE" \
+  && pass "de sitesleutel komt van het platform, op het eigen formulierpad (108)" || fail "het script haalt de sitesleutel niet van het platform (108)"
 printf '  bron sha256 %s\n' "$SOURCE_SHA"
 
 # A fake build layer and a customer output, laid out as job 2 sees them.
